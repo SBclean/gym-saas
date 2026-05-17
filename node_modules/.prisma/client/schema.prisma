@@ -1,0 +1,160 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── TENANTS ────────────────────────────────────────────────
+model Tenant {
+  id        String   @id @default(uuid())
+  name      String
+  slug      String   @unique
+  status    String   @default("active")
+  createdAt DateTime @default(now())
+
+  config          GymConfig?
+  staffAccounts   StaffAccount[]
+  membershipPlans MembershipPlan[]
+  contacts        Contact[]
+  barcodePool     BarcodePool[]
+  waiverTemplates WaiverTemplate[]
+}
+
+model GymConfig {
+  id           String @id @default(uuid())
+  tenantId     String @unique
+  timezone     String @default("Asia/Riyadh")
+  currency     String @default("SAR")
+  locale       String @default("ar")
+  waiverPreset String @default("climbing")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+}
+
+model StaffAccount {
+  id       String  @id @default(uuid())
+  tenantId String
+  email    String
+  role     String  @default("front_desk") // owner | front_desk
+  isOwner  Boolean @default(false)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+}
+
+model MembershipPlan {
+  id              String  @id @default(uuid())
+  tenantId        String
+  name            String
+  type            String // day_pass | visit_pass | monthly | annual
+  price           Float
+  durationDays    Int?
+  visitLimit      Int?
+  freezeAllowed   Boolean @default(false)
+  isActive        Boolean @default(true)
+  isVisibleOnline Boolean @default(true)
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id])
+  memberships Membership[]
+}
+
+// ─── MEMBERSHIP ──────────────────────────────────────────────
+model Contact {
+  id       String  @id @default(uuid())
+  tenantId String
+  govId    String // encrypted in application layer
+  phone    String
+  name     String
+  photoUrl String?
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id])
+  memberships   Membership[]
+  signedWaivers SignedWaiver[]
+  checkIns      CheckIn[]
+
+  @@unique([tenantId, govId])
+}
+
+model Membership {
+  id        String    @id @default(uuid())
+  contactId String
+  planId    String
+  status    String    @default("pending") // pending | active | expired | frozen | cancelled
+  startDate DateTime?
+  endDate   DateTime?
+  barcodeId String?   @unique
+
+  contact Contact        @relation(fields: [contactId], references: [id])
+  plan    MembershipPlan @relation(fields: [planId], references: [id])
+  pass    Pass?
+  freezes Freeze[]
+}
+
+model Pass {
+  id              String @id @default(uuid())
+  membershipId    String @unique
+  visitsTotal     Int
+  visitsRemaining Int
+
+  membership Membership @relation(fields: [membershipId], references: [id])
+}
+
+model Freeze {
+  id           String    @id @default(uuid())
+  membershipId String
+  frozenAt     DateTime  @default(now())
+  resumeAt     DateTime?
+  daysUsed     Int       @default(0)
+
+  membership Membership @relation(fields: [membershipId], references: [id])
+}
+
+// ─── ACCESS ──────────────────────────────────────────────────
+model BarcodePool {
+  id         String  @id @default(uuid())
+  tenantId   String
+  code       String  @unique
+  isAssigned Boolean @default(false)
+  contactId  String?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+}
+
+model CheckIn {
+  id           String   @id @default(uuid())
+  contactId    String
+  granted      Boolean
+  denialReason String?
+  method       String   @default("barcode") // barcode | manual
+  checkedInAt  DateTime @default(now())
+
+  contact Contact @relation(fields: [contactId], references: [id])
+}
+
+// ─── WAIVERS ─────────────────────────────────────────────────
+model WaiverTemplate {
+  id         String @id @default(uuid())
+  tenantId   String
+  presetType String @default("climbing") // climbing | general | yoga
+  contentAr  String
+  contentEn  String
+  version    Int    @default(1)
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id])
+  signedWaivers SignedWaiver[]
+}
+
+model SignedWaiver {
+  id               String   @id @default(uuid())
+  contactId        String
+  waiverTemplateId String
+  version          Int
+  signedAt         DateTime @default(now())
+  method           String // online | ipad | front_desk
+  contentSnapshot  String
+
+  contact  Contact        @relation(fields: [contactId], references: [id])
+  template WaiverTemplate @relation(fields: [waiverTemplateId], references: [id])
+}
